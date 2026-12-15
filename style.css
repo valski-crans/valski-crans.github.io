@@ -103,19 +103,29 @@ button { font: inherit; color: inherit; cursor: pointer; }
   text-shadow: 0 2px 10px rgba(0,0,0,.6); }
 #btn-quitter { pointer-events: auto; background: var(--verre); }
 .hud-bas { position: absolute; left: 12px; right: 12px; bottom: 44px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
-.hud-cases { display: flex; gap: 8px; }
-.hud-cases div { background: var(--verre); border-radius: 12px; padding: 6px 14px; text-align: center; min-width: 84px; }
-.hud-cases b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
-.hud-cases small { color: var(--doux); font-size: 11px; }
+.hud-compteur { display: flex; flex-direction: column; align-items: center; min-width: 150px; padding: 8px 18px 9px;
+  border-radius: 18px; background: rgba(13,27,42,.62); border: 1px solid var(--bord); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.hud-compteur b { font-size: 50px; line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -1px; }
+.hud-compteur small { font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; color: var(--doux); margin-top: 2px; }
+.hud-compteur span { font-size: 12px; font-weight: 600; margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--bord); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hud-lieu { position: absolute; top: 62px; left: 12px; display: flex; align-items: baseline; gap: 8px; padding: 5px 12px;
+  border-radius: 999px; background: var(--verre); font-size: 13px; max-width: calc(100% - 24px); }
+.hud-lieu b { font-variant-numeric: tabular-nums; }
+.hud-lieu span { color: var(--doux); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hud-carte { position: absolute; right: 16px; bottom: 44px; width: 190px; height: 190px; border-radius: 50%;
+  border: 2px solid rgba(255,255,255,.85); box-shadow: 0 6px 24px rgba(0,0,0,.35); overflow: hidden; background: #cfd8e3; }
+.hud-carte canvas { width: 100%; height: 100%; display: block; }
+.hud-carte .nord { position: absolute; top: 4px; left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 800;
+  color: #fff; text-shadow: 0 1px 3px rgba(0,0,0,.9); }
 #hud-mode { background: var(--verre); padding: 5px 12px; border-radius: 999px; font-size: 12px; color: var(--doux); }
 kbd { background: rgba(255,255,255,.15); border-radius: 4px; padding: 0 5px; margin: 0 1px; font: inherit; color: var(--texte); }
 #hud-hors { background: var(--freeride); color: #000; font-weight: 700; padding: 4px 12px; border-radius: 999px; }
 #tactile { display: none; position: absolute; left: 0; right: 0; bottom: 120px; padding: 0 14px; justify-content: space-between; pointer-events: none; }
 #tactile button { pointer-events: auto; width: 74px; height: 74px; border-radius: 50%; background: rgba(13,27,42,.55);
   border: 1px solid var(--bord); font-size: 24px; touch-action: none; user-select: none; -webkit-user-select: none; }
-#tactile button[data-t="auto"], #tactile button[data-t="frein"] { width: 58px; height: 58px; font-size: 13px; margin-top: 16px; }
+#tactile button[data-t="auto"], #tactile button[data-t="frein"], #tactile button[data-t="camera"] { width: 58px; height: 58px; font-size: 13px; margin-top: 16px; }
 #tactile button.appuye { background: rgba(255,255,255,.85); color: var(--nuit); font-weight: 700; }
-@media (pointer: coarse) { #tactile { display: flex; } #hud-mode { display: none; } }
+@media (pointer: coarse) { #tactile { display: flex; bottom: 150px; } #hud-mode { display: none; } }
 
 /* Étiquettes 3D */
 #etiquettes { position: fixed; inset: 0; pointer-events: none; z-index: 5; overflow: hidden; }
@@ -137,7 +147,24 @@ kbd { background: rgba(255,255,255,.15); border-radius: 4px; padding: 0 5px; mar
   #panneau { top: 60px; left: 8px; right: 8px; width: auto; bottom: 36px; }
   #fiche { left: 8px; right: 8px; width: auto; bottom: 36px; }
   .hud-chrono { font-size: 26px; }
-  .hud-cases div { min-width: 70px; padding: 4px 10px; }
-  .hud-cases b { font-size: 19px; }
+  .hud-compteur { min-width: 0; padding: 5px 12px 6px; border-radius: 14px; }
+  .hud-compteur b { font-size: 32px; }
+  .hud-compteur small { font-size: 9px; }
+  .hud-compteur span { font-size: 10.5px; margin-top: 4px; padding-top: 4px; }
+  .hud-carte { width: 112px; height: 112px; top: 100px; right: 12px; bottom: auto; }
+  .hud-lieu { top: 58px; font-size: 12px; max-width: calc(100% - 150px); }
   #credits { font-size: 9px; }
 }
+
+/* Sommets autour du domaine */
+.etiq.sommet { display: flex; flex-direction: column; align-items: center; font-size: 12px; font-weight: 700; letter-spacing: .2px;
+  padding: 2px 8px 3px; border-radius: 6px; background: rgba(13, 27, 42, .42); border: 1px solid rgba(255,255,255,.22);
+  backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); text-shadow: 0 1px 2px rgba(0,0,0,.6); }
+.etiq.sommet small { font-size: 10px; font-weight: 500; color: #dce6f2; }
+.etiq.sommet::after { content: ""; position: absolute; left: 50%; bottom: -5px; width: 1px; height: 5px; background: rgba(255,255,255,.7); }
+
+/* Restaurants d'altitude */
+.etiq.resto { padding: 3px 9px 3px 7px; border-radius: 6px; background: rgba(196, 30, 58, .88); border: 1px solid rgba(255,255,255,.35);
+  font-size: 12px; text-shadow: none; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.etiq.resto::before { content: "🍴 "; font-size: 11px; }
+.etiq.resto::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 1px; height: 6px; background: rgba(255,255,255,.8); }

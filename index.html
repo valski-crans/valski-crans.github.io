@@ -75,19 +75,18 @@
       <div class="hud-chrono">0:00.0</div>
       <button id="btn-quitter" class="btn petit">✕ Quitter</button>
     </div>
+    <div class="hud-lieu"><b id="hud-alt">0 m</b><span id="hud-lieu"></span></div>
+    <div class="hud-carte"><canvas id="minicarte" aria-label="Mini-carte"></canvas><span class="nord">N</span></div>
     <div class="hud-bas">
-      <div class="hud-cases">
-        <div><b id="hud-vitesse">0</b><small>km/h</small></div>
-        <div><b id="hud-alt">0</b><small>m</small></div>
-        <div><b id="hud-reste">0</b><small>m restants</small></div>
-      </div>
-      <div id="hud-mode">Pilote auto · <kbd>←</kbd><kbd>→</kbd> tourner · <kbd>↓</kbd> freiner · <kbd>Espace</kbd> pilote</div>
       <div id="hud-hors" class="cache">Hors piste !</div>
+      <div class="hud-compteur"><b id="hud-vitesse">0</b><small>km/h</small><span id="hud-infos"></span></div>
+      <div id="hud-mode">Pilote auto · <kbd>←</kbd><kbd>→</kbd> tourner · <kbd>↓</kbd> freiner · <kbd>Espace</kbd> pilote · <kbd>C</kbd> caméra</div>
     </div>
     <div id="tactile">
       <button data-t="gauche">◀</button>
       <button data-t="frein">■</button>
       <button data-t="auto">AUTO</button>
+      <button data-t="camera">🎥</button>
       <button data-t="droite">▶</button>
     </div>
   </div>

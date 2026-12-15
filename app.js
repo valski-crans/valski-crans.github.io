@@ -15,15 +15,16 @@ const NOMS_DIFF = { verte: 'Verte', bleue: 'Bleue', rouge: 'Rouge', noire: 'Noir
 const ICONES = { gondola: '🚡', cable_car: '🚠', chair_lift: '🪑', platter: '⛷️', 't-bar': '⛷️', magic_carpet: '▭', yes: '🚡' };
 
 // ------------------------------------------------------------------ ambiance
-const SOLEIL = new THREE.Vector3(-0.4, 0.5, 0.77).normalize(); // soleil au sud-sud-ouest, l'après-midi
-const C_SOLEIL = new THREE.Color(1.0, 0.95, 0.88).multiplyScalar(2.2);
-const C_CIEL = new THREE.Color(0.24, 0.36, 0.62);
-const C_SOL = new THREE.Color(0.2, 0.2, 0.23);
-const C_BRUME = new THREE.Color(0.6, 0.72, 0.9);
-const BRUME = 0.000021;
+// fin d'après-midi : soleil bas au sud-ouest, lumière dorée, ombres bleues (direction lue dans domaine.json)
+const SOLEIL = new THREE.Vector3(-0.76, 0.26, 0.6).normalize();
+const C_SOLEIL = new THREE.Color(1.0, 0.74, 0.5).multiplyScalar(2.6);
+const C_CIEL = new THREE.Color(0.2, 0.4, 0.95);
+const C_SOL = new THREE.Color(0.18, 0.17, 0.22);
+const C_BRUME = new THREE.Color(0.58, 0.69, 0.9);
+const BRUME = 0.000019;
 
 // ------------------------------------------------------------------ chargement
-const progres = { fait: 0, total: 6 };
+const progres = { fait: 0, total: 7 };
 function avance(texte) {
   progres.fait++;
   $('#barre-progres').style.width = (progres.fait / progres.total * 100) + '%';
@@ -56,7 +57,9 @@ const canvas = $('#scene');
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
 renderer.setPixelRatio(Math.min(devicePixelRatio, TACTILE ? 1.5 : 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.66;
+renderer.toneMappingExposure = 0.62;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene();
 scene.fog = new THREE.FogExp2(C_BRUME, BRUME);
 const camera = new THREE.PerspectiveCamera(55, 1, 0.3, 120000);
@@ -79,12 +82,12 @@ const materiauxLignes = [];
 addEventListener('resize', redim);
 redim();
 
-// ciel : dégradé + halo du soleil
+// ciel : dégradé, lueur dorée autour du soleil, quelques nuages
+const uCiel = { soleil: { value: SOLEIL }, horizon: { value: C_BRUME }, zenith: { value: new THREE.Color(0.05, 0.17, 0.5) }, temps: { value: 0 } };
 {
-  const geo = new THREE.SphereGeometry(100000, 32, 16);
+  const geo = new THREE.SphereGeometry(100000, 48, 24);
   const mat = new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { soleil: { value: SOLEIL }, horizon: { value: C_BRUME }, zenith: { value: new THREE.Color(0.06, 0.2, 0.55) } },
+    side: THREE.BackSide, depthWrite: false, fog: false, uniforms: uCiel,
     vertexShader: `#include <common>
       #include <logdepthbuf_pars_vertex>
       varying vec3 vD; void main(){ vD = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position + cameraPosition, 1.);
@@ -92,13 +95,28 @@ redim();
       }`,
     fragmentShader: `#include <common>
       #include <logdepthbuf_pars_fragment>
-      uniform vec3 soleil, horizon, zenith; varying vec3 vD;
+      uniform vec3 soleil, horizon, zenith; uniform float temps; varying vec3 vD;
+      float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+      float bruit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
+      float fbm(vec2 p){ float v = 0., a = .5; for (int i = 0; i < 5; i++) { v += a * bruit(p); p = p * 2.03 + 17.1; a *= .5; } return v; }
       void main(){
         #include <logdepthbuf_fragment>
-        float h = max(vD.y, 0.);
-        vec3 c = mix(horizon, zenith, pow(h, 0.32));
-        float s = max(dot(vD, soleil), 0.);
-        c += vec3(1., .93, .8) * (pow(s, 900.) * 6. + pow(s, 12.) * .25);
+        vec3 d = normalize(vD);
+        float h = max(d.y, 0.);
+        float s = max(dot(d, soleil), 0.);
+        vec3 hor = mix(horizon, vec3(1., .74, .52), pow(s, 4.) * .75);
+        vec3 c = mix(hor, zenith, pow(h, .38));
+        c += vec3(1., .85, .65) * (pow(s, 5000.) * 25. + pow(s, 300.) * .5 + pow(s, 20.) * .2 + pow(s, 4.) * .08);
+        // nuages : couche plate vue d'en dessous
+        if (d.y > .01) {
+          vec2 p = d.xz / (d.y + .06) * .9 + vec2(temps * .004, 0.);
+          float n = fbm(p * 1.3);
+          float nu = smoothstep(.56, .78, n) * smoothstep(.01, .12, d.y);
+          vec3 cn = mix(vec3(.62, .66, .78), vec3(1.05, .86, .7), pow(s, 3.) * .8 + .25);
+          cn *= .85 + .3 * fbm(p * 4.);
+          c = mix(c, cn, nu * .85);
+        }
         gl_FragColor = vec4(c, 1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -109,13 +127,111 @@ redim();
   ciel.renderOrder = -1;
   scene.add(ciel);
 }
-scene.add(new THREE.HemisphereLight(C_CIEL, C_SOL, 1.0));
-const lumiere = new THREE.DirectionalLight(C_SOLEIL, 1);
-lumiere.position.copy(SOLEIL).multiplyScalar(1000);
-scene.add(lumiere);
+scene.add(new THREE.HemisphereLight(C_CIEL, C_SOL, Math.PI));
+const lumiere = new THREE.DirectionalLight(C_SOLEIL, Math.PI);
+lumiere.castShadow = true;
+lumiere.shadow.mapSize.set(TACTILE ? 1024 : 2048, TACTILE ? 1024 : 2048);
+lumiere.shadow.bias = -0.0004;
+lumiere.shadow.normalBias = 0.6;
+scene.add(lumiere, lumiere.target);
+// la zone des ombres en temps réel suit ce qu'on regarde
+function majOmbresTempsReel(centre, rayon) {
+  const c = lumiere.shadow.camera;
+  c.left = c.bottom = -rayon; c.right = c.top = rayon;
+  c.near = 10; c.far = 6000;
+  c.updateProjectionMatrix();
+  lumiere.target.position.copy(centre);
+  lumiere.position.copy(centre).addScaledVector(SOLEIL, 3000);
+}
+
+// ombres des montagnes (précalculées) : appliquées à tous les objets éclairés
+const uOmbres = { carteOmbres: { value: null }, demiTaille: { value: 6000 } };
+function ombrer(mat, terrain, murs) {
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, uOmbres);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vMonde;')
+      .replace('#include <project_vertex>', `#include <project_vertex>
+        vec4 pm = vec4(transformed, 1.);
+        #ifdef USE_INSTANCING
+          pm = instanceMatrix * pm;
+        #endif
+        vMonde = (modelMatrix * pm).xyz;`);
+    let f = sh.fragmentShader
+      .replace('#include <common>', `#include <common>
+        varying vec3 vMonde; uniform sampler2D carteOmbres; uniform float demiTaille;
+        float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
+        float bruit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
+          return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        vec2 uvO = (vMonde.xz + demiTaille) / (2. * demiTaille);
+        vec2 om = (uvO.x > 0. && uvO.x < 1. && uvO.y > 0. && uvO.y < 1.) ? texture2D(carteOmbres, uvO).rg : vec2(1.);
+        reflectedLight.directDiffuse *= om.r;
+        reflectedLight.indirectDiffuse *= mix(.55, 1., om.g);
+        ${terrain ? `
+        // reflets et paillettes au soleil
+        vec3 vv = normalize(cameraPosition - vMonde);
+        vec3 nM = normalize((vec4(normal, 0.) * viewMatrix).xyz);
+        vec3 hv = normalize(vv + ${'soleilMonde'});
+        float dS = distance(vMonde, cameraPosition);
+        float soleilVu = om.r * max(dot(nM, soleilMonde), 0.);
+        reflectedLight.directDiffuse += diffuseColor.rgb * soleilCoulT * pow(max(dot(nM, hv), 0.), 50.) * .1 * soleilVu * blancT;
+        reflectedLight.directDiffuse += soleilCoulT * step(.996, h21(floor(vMonde.xz * 9.))) * (1. - smoothstep(8., 70., dS)) * soleilVu * blancT * 1.2;` : ''}`);
+    if (terrain) {
+      Object.assign(sh.uniforms, { soleilMonde: { value: SOLEIL }, soleilCoulT: { value: C_SOLEIL } });
+      f = f.replace('#include <common>', '#include <common>\nuniform vec3 soleilMonde, soleilCoulT; float blancT;')
+        .replace('#include <map_fragment>', `#include <map_fragment>
+          vec3 nT = normalize(texture2D(normalMap, vNormalMapUv).xyz * 2. - 1.);
+          float dT = distance(vMonde, cameraPosition);
+          float proche = 1. - smoothstep(120., 1100., dT);
+          blancT = smoothstep(.55, .8, dot(diffuseColor.rgb, vec3(.33)));
+          vec2 fl = normalize(nT.xz + 1e-4);
+          vec2 q = vec2(dot(vMonde.xz, vec2(-fl.y, fl.x)), dot(vMonde.xz, fl));
+          float stries = bruit(vec2(q.x * 1.6, q.y * .04)) * .6 + bruit(vec2(q.x * 5., q.y * .12)) * .4;
+          float det = bruit(vMonde.xz * .045) * .45 + bruit(vMonde.xz * .23) * .3 + bruit(vMonde.xz * 1.3) * .25;
+          diffuseColor.rgb *= .92 * (1. + ((det - .5) * .1 + (stries - .5) * .035) * proche * blancT);`)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+          {
+            vec2 e = vec2(.5, 0.);
+            float b0 = bruit(vMonde.xz * .09) + bruit(vMonde.xz * .5) * .35;
+            float bx = bruit((vMonde.xz + e.xy) * .09) + bruit((vMonde.xz + e.xy) * .5) * .35;
+            float bz = bruit((vMonde.xz + e.yx) * .09) + bruit((vMonde.xz + e.yx) * .5) * .35;
+            float sx = bruit(vec2((q.x + .3) * 1.6, q.y * .04)) - bruit(vec2(q.x * 1.6, q.y * .04));
+            vec3 pert = vec3(b0 - bx, 0., b0 - bz) * 1.3 + vec3(-fl.y, 0., fl.x) * sx * .12;
+            normal = normalize(normal + (viewMatrix * vec4(pert * proche * blancT, 0.)).xyz);
+          }`);
+    }
+    if (murs) {
+      f = f.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+        {
+          vec3 nW = normalize((vec4(normal, 0.) * viewMatrix).xyz);
+          if (abs(nW.y) < .3) {
+            vec2 tg = normalize(vec2(-nW.z, nW.x) + 1e-4);
+            float u = dot(vMonde.xz, tg), v = vMonde.y;
+            vec2 cel = vec2(fract(u / 3.1), fract((v - 0.6) / 2.9));
+            float fen = step(.3, cel.x) * step(cel.x, .72) * step(.3, cel.y) * step(cel.y, .78);
+            float allume = step(.62, h21(floor(vec2(u / 3.1, (v - .6) / 2.9)) + floor(vMonde.xz / 40.)));
+            vec3 vitre = mix(vec3(.05, .07, .1), vec3(1.4, .85, .4), allume);
+            reflectedLight.directDiffuse = mix(reflectedLight.directDiffuse, vec3(0.), fen);
+            reflectedLight.indirectDiffuse = mix(reflectedLight.indirectDiffuse, vitre * .35, fen);
+          }
+        }`);
+    }
+    sh.fragmentShader = f;
+  };
+  mat.customProgramCacheKey = () => terrain ? 'terrain' : murs ? 'murs' : 'ombre';
+  return mat;
+}
 
 // ------------------------------------------------------------------ terrain
-let DOM, T, M, G, PAS; // domaine, taille (m), points par côté, hauteurs du maillage, espacement
+let DOM, T, M, G, PAS, LOIN; // domaine, taille (m), points par côté, hauteurs du maillage, espacement, relief lointain
+// altitude partout (relief détaillé dans le domaine, relief lointain autour)
+function solPartout(x, z) {
+  if (Math.abs(x) < T / 2 && Math.abs(z) < T / 2) return sol(x, z);
+  const { px, larg, x0, z0, d } = LOIN;
+  const i = clamp(Math.round((x - x0) / d), 0, larg - 1), j = clamp(Math.round((z - z0) / d), 0, larg - 1), q = (j * larg + i) * 4;
+  return 300 + (px[q] * 256 + px[q + 1]) / 10;
+}
 
 function sol(x, z) {
   let u = (x + T / 2) / PAS, v = (z + T / 2) / PAS;
@@ -153,62 +269,9 @@ function construireTerrain(relief, tHiver, tNormales) {
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeBoundingSphere();
 
-  const mat = new THREE.ShaderMaterial({
-    uniforms: {
-      carte: { value: tHiver }, normales: { value: tNormales },
-      soleilDir: { value: SOLEIL }, soleilCoul: { value: C_SOLEIL }, cielCoul: { value: C_CIEL }, solCoul: { value: C_SOL },
-      brumeCoul: { value: C_BRUME }, brumeDens: { value: BRUME }, demi: { value: T / 2 },
-    },
-    vertexShader: `#include <common>
-      #include <logdepthbuf_pars_vertex>
-      varying vec2 vUv; varying vec3 vW;
-      void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz;
-        gl_Position = projectionMatrix * viewMatrix * w;
-        #include <logdepthbuf_vertex>
-      }`,
-    fragmentShader: `#include <common>
-      #include <logdepthbuf_pars_fragment>
-      uniform sampler2D carte, normales; uniform vec3 soleilDir, soleilCoul, cielCoul, solCoul, brumeCoul;
-      uniform float brumeDens, demi; varying vec2 vUv; varying vec3 vW;
-      float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
-      float bruit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
-        return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
-      void main(){
-        #include <logdepthbuf_fragment>
-        vec3 n = normalize(texture2D(normales, vUv).xyz * 2. - 1.);
-        vec3 alb = texture2D(carte, vUv).rgb;
-        float d = distance(vW, cameraPosition);
-        float proche = 1. - smoothstep(120., 1100., d);
-        float blanc = smoothstep(.55, .8, dot(alb, vec3(.33)));
-        // grain et ondulations de la neige près de la caméra
-        vec2 fl = normalize(n.xz + 1e-4);                       // ligne de pente
-        vec2 q = vec2(dot(vW.xz, vec2(-fl.y, fl.x)), dot(vW.xz, fl)); // (travers, long)
-        float stries = bruit(vec2(q.x * 1.6, q.y * .04)) * .6 + bruit(vec2(q.x * 5., q.y * .12)) * .4;
-        float det = bruit(vW.xz * .045) * .45 + bruit(vW.xz * .23) * .3 + bruit(vW.xz * 1.3) * .25;
-        alb *= 1. + ((det - .5) * .16 + (stries - .5) * .1) * proche * blanc;
-        vec2 e = vec2(.5, 0.);
-        float b0 = bruit(vW.xz * .09) + bruit(vW.xz * .5) * .35;
-        float bx = bruit((vW.xz + e.xy) * .09) + bruit((vW.xz + e.xy) * .5) * .35;
-        float bz = bruit((vW.xz + e.yx) * .09) + bruit((vW.xz + e.yx) * .5) * .35;
-        float sx = bruit(vec2((q.x + .3) * 1.6, q.y * .04)) - bruit(vec2(q.x * 1.6, q.y * .04));
-        vec3 pert = vec3(b0 - bx, 0., b0 - bz) * 2.2 + vec3(-fl.y, 0., fl.x) * sx * .5;
-        n = normalize(n + pert * proche * blanc);
-        float dif = max(dot(n, soleilDir), 0.);
-        vec3 amb = mix(solCoul, cielCoul, n.y * .5 + .5);
-        vec3 c = alb * .9 * (soleilCoul * dif + amb);
-        // reflets du soleil sur la neige
-        vec3 v = normalize(cameraPosition - vW); vec3 hv = normalize(v + soleilDir);
-        c += soleilCoul * pow(max(dot(n, hv), 0.), 60.) * .12 * blanc;
-        float paillette = step(.996, h21(floor(vW.xz * 9.))) * (1. - smoothstep(8., 70., d)) * dif * blanc;
-        c += paillette * 1.2 * soleilCoul;
-        float f = 1. - exp(-pow(d * brumeDens, 2.));
-        c = mix(c, brumeCoul, f);
-        gl_FragColor = vec4(c, 1.);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const mat = ombrer(new THREE.MeshLambertMaterial({ map: tHiver, normalMap: tNormales, normalMapType: THREE.ObjectSpaceNormalMap }), true);
   const terrain = new THREE.Mesh(geo, mat);
+  terrain.receiveShadow = true;
   scene.add(terrain);
   return terrain;
 }
@@ -218,9 +281,11 @@ function construireLointain(px, larg) {
   const L = 100000, E0 = 2554000, N0 = 1082000, EC = 2604000, NC = 1132000;
   const pas = TACTILE ? 4 : 2, n = Math.floor((larg - 1) / pas) + 1, d = L / larg * pas;
   const x0 = E0 - EC + L / larg / 2, z0 = NC - (N0 + L) + L / larg / 2;
-  const pos = new Float32Array(n * n * 3);
+  const pos = new Float32Array(n * n * 3), omb = new Float32Array(n * n);
+  LOIN = { px, larg, x0, z0, d: L / larg };
   for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
     const q = ((j * pas) * larg + i * pas) * 4;
+    omb[k] = px[q + 2] / 255;
     let h = 300 + (px[q] * 256 + px[q + 1]) / 10;
     const x = x0 + i * d, z = z0 + j * d;
     // sous le relief détaillé : on enfonce, avec une transition à l'extérieur
@@ -235,6 +300,7 @@ function construireLointain(px, larg) {
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('ombre', new THREE.BufferAttribute(omb, 1));
   geo.setIndex(new THREE.BufferAttribute(idx, 1));
   geo.computeVertexNormals();
   geo.computeBoundingSphere();
@@ -243,14 +309,14 @@ function construireLointain(px, larg) {
       brumeCoul: { value: C_BRUME }, brumeDens: { value: BRUME } },
     vertexShader: `#include <common>
       #include <logdepthbuf_pars_vertex>
-      varying vec3 vW, vN;
-      void main(){ vN = normal; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz;
+      attribute float ombre; varying vec3 vW, vN; varying float vO;
+      void main(){ vN = normal; vO = ombre; vec4 w = modelMatrix * vec4(position, 1.); vW = w.xyz;
         gl_Position = projectionMatrix * viewMatrix * w;
         #include <logdepthbuf_vertex>
       }`,
     fragmentShader: `#include <common>
       #include <logdepthbuf_pars_fragment>
-      uniform vec3 soleilDir, soleilCoul, cielCoul, solCoul, brumeCoul; uniform float brumeDens; varying vec3 vW, vN;
+      uniform vec3 soleilDir, soleilCoul, cielCoul, solCoul, brumeCoul; uniform float brumeDens; varying vec3 vW, vN; varying float vO;
       float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
       float bruit(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f);
         return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y); }
@@ -261,11 +327,11 @@ function construireLointain(px, larg) {
         vec3 neige = vec3(.86, .9, .95), roche = vec3(.24, .23, .24), foret = vec3(.07, .1, .085), vallee = vec3(.15, .16, .11);
         vec3 c = neige;
         float tache = smoothstep(.35, .65, bruit(vW.xz * .006) * .6 + bruit(vW.xz * .03) * .4);
-        float f = smoothstep(2050., 1800., alt + b * 200.) * (1. - smoothstep(.3, .5, pente)) * tache;
-        c = mix(c, foret, f * .8);
+        float f = smoothstep(1900., 1600., alt + b * 200.) * (1. - smoothstep(.3, .5, pente)) * tache;
+        c = mix(c, mix(foret, neige, .3), f * .7);
         c = mix(c, roche, smoothstep(.32, .5, pente + b * .12) * .85);
         c = mix(c, vallee, smoothstep(950., 750., alt + b * 120.));
-        float dif = max(dot(n, soleilDir), 0.);
+        float dif = max(dot(n, soleilDir), 0.) * vO;
         vec3 col = c * (soleilCoul * dif + mix(solCoul, cielCoul, n.y * .5 + .5));
         float d = distance(vW, cameraPosition);
         col = mix(col, brumeCoul, 1. - exp(-pow(d * brumeDens, 2.)));
@@ -298,10 +364,19 @@ function geoSapin(detail) {
   if (detail) {
     const t = new THREE.CylinderGeometry(0.025, 0.035, 0.2, 5); t.translate(0, 0.1, 0);
     ajoute(t, tronc, tronc, 0, 1);
-    const etages = [[0.3, 0.42, 0.33], [0.24, 0.36, 0.53], [0.17, 0.3, 0.71], [0.09, 0.22, 0.88]];
+    // étages de branches : dessus enneigé, bord vert sombre, contour irrégulier
+    let graine = 7;
+    const alea = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
+    const bord = vert.clone().lerp(neige, 0.22);
+    const etages = [[0.34, 0.2, 0.24], [0.3, 0.19, 0.36], [0.26, 0.18, 0.48], [0.21, 0.17, 0.6], [0.16, 0.16, 0.72], [0.1, 0.15, 0.84], [0.05, 0.14, 0.95]];
     for (const [r, h, y] of etages) {
-      const c = new THREE.ConeGeometry(r, h, 7, 1); c.translate(0, y, 0);
-      ajoute(c, neige, vert, y - h / 2, y + h / 2);
+      const c = new THREE.ConeGeometry(r, h, 9, 1); c.translate(0, y, 0);
+      const p = c.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) < y) {
+        const k = 0.8 + alea() * 0.45;
+        p.setXYZ(i, p.getX(i) * k, p.getY(i) - alea() * 0.03, p.getZ(i) * k);
+      }
+      ajoute(c, neige, bord, y - h / 2, y + h / 2);
     }
   } else {
     const c = new THREE.ConeGeometry(0.27, 0.9, 5, 1); c.translate(0, 0.55, 0);
@@ -340,7 +415,7 @@ function planterSapins(foret, larg) {
     cases[bj * B + bi].push(x, z, 9 + alea() * 13 * (0.6 + d * 0.4), alea());
   }
   const gProche = geoSapin(true), gLoin = geoSapin(false);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mat = ombrer(new THREE.MeshLambertMaterial({ vertexColors: true }));
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), v = new THREE.Vector3(), col = new THREE.Color();
   for (let b = 0; b < B * B; b++) {
     const a = cases[b], n = a.length / 4;
@@ -355,6 +430,7 @@ function planterSapins(foret, larg) {
       col.setScalar(0.8 + r * 0.4);
       proche.setColorAt(k, col);
     }
+    proche.castShadow = true;
     loin.instanceMatrix = proche.instanceMatrix;
     loin.instanceColor = proche.instanceColor;
     proche.computeBoundingSphere(); loin.computeBoundingSphere();
@@ -444,7 +520,8 @@ function poserPiquets(piste) {
   const col = new Float32Array(geo.attributes.position.count * 3), c = new THREE.Color(COULEURS[piste.diff]), o = new THREE.Color(0xff8c00);
   for (let i = 0; i < geo.attributes.position.count; i++) (geo.attributes.position.getY(i) > 1.4 ? o : c).toArray(col, i * 3);
   geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  piquets = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }), Math.max(1, mats.length));
+  piquets = new THREE.InstancedMesh(geo, ombrer(new THREE.MeshLambertMaterial({ vertexColors: true })), Math.max(1, mats.length));
+  piquets.castShadow = true;
   mats.forEach((m, i) => piquets.setMatrixAt(i, m));
   piquets.computeBoundingSphere();
   scene.add(piquets);
@@ -455,15 +532,17 @@ const cabines = []; // { chemin: [{x,y,z,l}], total, n, mesh, i0 }
 function construireRemontees() {
   const gPylone = new THREE.CylinderGeometry(0.35, 0.55, 1, 6); gPylone.translate(0, 0.5, 0);
   const gTraverse = new THREE.BoxGeometry(7, 0.5, 0.6);
-  const gGare = new THREE.BoxGeometry(1, 1, 1); gGare.translate(0, 0.5, 0);
+  const gGare = new THREE.BoxGeometry(1, 0.62, 1); gGare.translate(0, 0.31, 0);
+  const gToit = new THREE.CylinderGeometry(0.62, 0.62, 1.08, 3, 1); gToit.rotateX(-Math.PI / 2); gToit.scale(1, 0.55, 1); gToit.translate(0, 0.62 + 0.17, 0);
+  const toits = [];
   const pylones = [], traverses = [], gares = [];
   const cables = [];
   const matCable = new THREE.LineBasicMaterial({ color: 0x3b4048, transparent: true, opacity: 0.85 });
-  const gCabine = new THREE.BoxGeometry(2.2, 2.4, 2.2); gCabine.translate(0, -2.6, 0);
+  const gCabine = new THREE.CylinderGeometry(0.8, 0.88, 1.9, 8); gCabine.translate(0, -3.1, 0);
   const gSiege = new THREE.BoxGeometry(3.2, 0.6, 1); gSiege.translate(0, -2.3, 0);
   const gTige = new THREE.BoxGeometry(0.12, 2.3, 0.12); gTige.translate(0, -1.15, 0);
-  const matCabine = new THREE.MeshLambertMaterial({ color: 0xd62828 });
-  const matSiege = new THREE.MeshLambertMaterial({ color: 0x222a33 });
+  const matCabine = ombrer(new THREE.MeshLambertMaterial({ color: 0xc9302c }));
+  const matSiege = ombrer(new THREE.MeshLambertMaterial({ color: 0x222a33 }));
 
   for (const r of DOM.remontees) {
     const surface = ['platter', 't-bar', 'drag_lift', 'magic_carpet'].includes(r.type);
@@ -487,9 +566,10 @@ function construireRemontees() {
     const angle = Math.atan2(dir.x, dir.y);
     for (const a of appuis) {
       if (a.gare) {
-        const l = surface ? 4 : 18, w = surface ? 3 : 14, h = surface ? 3 : 8;
-        gares.push(new THREE.Matrix4().compose(new THREE.Vector3(a.x, sol(a.x, a.z) - 1, a.z),
-          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle), new THREE.Vector3(w, h, l)));
+        const l = surface ? 4 : 14, w = surface ? 3 : 11, h = surface ? 3.5 : 8;
+        const mg = new THREE.Matrix4().compose(new THREE.Vector3(a.x, sol(a.x, a.z) - 0.6, a.z),
+          new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), angle), new THREE.Vector3(w, h, l));
+        gares.push(mg); toits.push(mg);
       } else {
         const y0 = sol(a.x, a.z) - 0.5;
         pylones.push(new THREE.Matrix4().compose(new THREE.Vector3(a.x, y0, a.z), new THREE.Quaternion(),
@@ -522,17 +602,20 @@ function construireRemontees() {
         const siege = r.type === 'chair_lift';
         const mesh = new THREE.InstancedMesh(siege ? gSiege : gCabine, siege ? matSiege : matCabine, n);
         const tiges = new THREE.InstancedMesh(gTige, matSiege, n);
+        mesh.castShadow = tiges.castShadow = true;
         scene.add(mesh, tiges);
         cabines.push({ ch, cum, total, n, mesh, tiges, vitesse: siege ? 4.5 : 5.5, angle: angle + (cote === 1 ? 0 : Math.PI) });
       }
     }
   }
-  const matPyl = new THREE.MeshLambertMaterial({ color: 0x8a939c });
-  const matGare = new THREE.MeshLambertMaterial({ color: 0x6b5848 });
-  for (const [geo, mat, liste] of [[gPylone, matPyl, pylones], [gTraverse, matPyl, traverses], [gGare, matGare, gares]]) {
+  const matPyl = ombrer(new THREE.MeshLambertMaterial({ color: 0x9aa3ab }));
+  const matGare = ombrer(new THREE.MeshLambertMaterial({ color: 0x7a5a3e }));
+  const matToit = ombrer(new THREE.MeshLambertMaterial({ color: 0xdfe6ee }));
+  for (const [geo, mat, liste] of [[gPylone, matPyl, pylones], [gTraverse, matPyl, traverses], [gGare, matGare, gares], [gToit, matToit, toits]]) {
     if (!liste.length) continue;
     const im = new THREE.InstancedMesh(geo, mat, liste.length);
     liste.forEach((m, i) => im.setMatrixAt(i, m));
+    im.castShadow = true;
     im.computeBoundingSphere();
     scene.add(im);
   }
@@ -558,26 +641,86 @@ function majCabines(t) {
   }
 }
 
+// ------------------------------------------------------------------ bâtiments (OpenStreetMap)
+function construireBatiments(liste) {
+  const gMur = new THREE.BoxGeometry(1, 1, 1); gMur.translate(0, 0.5, 0);
+  const forme = new THREE.Shape([new THREE.Vector2(-0.5, 0), new THREE.Vector2(0.5, 0), new THREE.Vector2(0, 1)]);
+  const gToit = new THREE.ExtrudeGeometry(forme, { depth: 1, bevelEnabled: false }); gToit.translate(0, 0, -0.5);
+  const gPlat = new THREE.BoxGeometry(1, 0.4, 1); gPlat.translate(0, 0.2, 0);
+  const n = liste.length;
+  const murs = new THREE.InstancedMesh(gMur, ombrer(new THREE.MeshLambertMaterial(), false, true), n);
+  const toits = new THREE.InstancedMesh(gToit, ombrer(new THREE.MeshLambertMaterial({ color: 0xeef2f7 })), n);
+  const plats = new THREE.InstancedMesh(gPlat, ombrer(new THREE.MeshLambertMaterial({ color: 0xe6ebf1 })), n);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), p = new THREE.Vector3(), sc = new THREE.Vector3(), c = new THREE.Color(), y = new THREE.Vector3(0, 1, 0);
+  const BOIS = [0x6b4a2f, 0x7d5636, 0x5c3f28, 0x8a6442], CREPI = [0xe9e2d4, 0xdcd3c2, 0xf1ece2, 0xcfc6b6, 0xe4d9c3];
+  let nt = 0, np = 0, graine = 3;
+  const alea = () => ((graine = (graine * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < n; i++) {
+    const [x, z, h0, lg, la, ang, hm, ht, typ] = liste[i];
+    q.setFromAxisAngle(y, ang);
+    m.compose(p.set(x, h0 - 1.5, z), q, sc.set(la, hm + 1.5, lg));
+    murs.setMatrixAt(i, m);
+    const r = alea();
+    c.setHex(typ === 0 ? (r < 0.65 ? BOIS[(r * 40 | 0) % 4] : CREPI[(r * 50 | 0) % 5]) : typ === 2 ? 0xf3f1ec : typ === 3 ? 0x9a9da3 : CREPI[(r * 50 | 0) % 5]);
+    murs.setColorAt(i, c);
+    if (ht > 0) {
+      m.compose(p.set(x, h0 + hm, z), q, sc.set(la * 1.18, ht, lg * 1.12));
+      toits.setMatrixAt(nt++, m);
+    } else {
+      m.compose(p.set(x, h0 + hm, z), q, sc.set(la * 1.02, 1, lg * 1.02));
+      plats.setMatrixAt(np++, m);
+    }
+  }
+  toits.count = nt; plats.count = np;
+  for (const im of [murs, toits, plats]) {
+    im.castShadow = true; im.receiveShadow = true;
+    im.computeBoundingSphere();
+    scene.add(im);
+  }
+}
+
 // ------------------------------------------------------------------ étiquettes
 const etiquettes = [];
-function ajouterEtiquette(texte, x, z, classe, dy = 40) {
+function ajouterEtiquette(texte, x, z, classe, dy = 40, alt = null, sousTexte = '') {
   const el = document.createElement('div');
   el.className = 'etiq ' + (classe || '');
   el.textContent = texte;
+  if (sousTexte) { const sm = document.createElement('small'); sm.textContent = sousTexte; el.appendChild(sm); }
   $('#etiquettes').appendChild(el);
-  etiquettes.push({ el, p: new THREE.Vector3(x, sol(x, z) + dy, z) });
+  const sommet = classe === 'sommet', resto = classe === 'resto';
+  etiquettes.push({ el, sommet, resto, enSki: sommet || resto, portee: sommet ? 70000 : resto ? 2600 : 11000, visible: true, p: new THREE.Vector3(x, (alt ?? sol(x, z)) + dy, z) });
 }
+let tourEtiq = 0;
+function derriereRelief(p) {
+  // la ligne caméra → étiquette passe-t-elle sous le relief ?
+  const o = camera.position, n = 48;
+  for (let k = 1; k < n; k++) {
+    const t = k / n, x = o.x + (p.x - o.x) * t, z = o.z + (p.z - o.z) * t, y = o.y + (p.y - o.y) * t;
+    if (solPartout(x, z) > y + 15) return true;
+  }
+  return false;
+}
+const boitesEtiq = [];
 function majEtiquettes() {
-  const cache = mode === 'ski';
-  for (const e of etiquettes) {
+  const ski = mode === 'ski';
+  boitesEtiq.length = 0;
+  tourEtiq = (tourEtiq + 1) % etiquettes.length;
+  for (const [i, e] of etiquettes.entries()) {
     const d = e.p.distanceTo(camera.position);
     _v.copy(e.p).project(camera);
-    const vis = !cache && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && d < 11000;
-    e.el.style.display = vis ? '' : 'none';
-    if (vis) {
+    if (i === tourEtiq || i === (tourEtiq + 7) % etiquettes.length) e.visible = !derriereRelief(e.p);
+    const vis = (e.enSki || !ski) && e.visible && _v.z < 1 && Math.abs(_v.x) < 1.1 && Math.abs(_v.y) < 1.1 && d < e.portee;
+    let place = vis;
+    if (vis && e.sommet) {
+      const x = (_v.x + 1) / 2 * innerWidth, y = (1 - _v.y) / 2 * innerHeight;
+      place = !boitesEtiq.some(([bx, by]) => Math.abs(bx - x) < 120 && Math.abs(by - y) < 38);
+      if (place) boitesEtiq.push([x, y]);
+    }
+    e.el.style.display = place ? '' : 'none';
+    if (place) {
       e.el.style.left = ((_v.x + 1) / 2 * innerWidth) + 'px';
       e.el.style.top = ((1 - _v.y) / 2 * innerHeight) + 'px';
-      e.el.style.opacity = clamp(1.6 - d / 7000, 0.35, 1);
+      e.el.style.opacity = e.sommet ? clamp(1.3 - d / 60000, 0.45, 1) : e.resto ? clamp(1.5 - d / 2600, 0.4, 1) : clamp(1.6 - d / 7000, 0.35, 1);
     }
   }
 }
@@ -585,7 +728,7 @@ function majEtiquettes() {
 // ------------------------------------------------------------------ skieur
 function creerSkieur() {
   const g = new THREE.Group();
-  const lam = (c) => new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.28) });
+  const lam = (c) => ombrer(new THREE.MeshLambertMaterial({ color: c, emissive: new THREE.Color(c).multiplyScalar(0.12) }));
   const veste = lam(0xe63946), pantalon = lam(0x1d2b3a), casque = lam(0xf1f1f1), noir = lam(0x111111), ski = lam(0xff7b00), peau = lam(0xe0b59a);
   const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); g.add(o); return o; };
   const corps = new THREE.Group(); g.add(corps);
@@ -603,6 +746,7 @@ function creerSkieur() {
     const baton = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 1.25, 4), noir); baton.position.set(s * 0.36, 0.65, 0.05); baton.rotation.x = 0.55; corps.add(baton);
   }
   g.userData.corps = corps;
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   g.visible = false;
   scene.add(g);
   return g;
@@ -638,6 +782,7 @@ function demarrerSki(piste) {
   ski.vx = Math.sin(ski.cap) * 2; ski.vz = Math.cos(ski.cap) * 2;
   Object.assign(ski, { temps: 0, parti: false, fini: false, auto: true, idx: 0, vmax: 0, inclin: 0, hors: false });
   ski.y = sol(ski.x, ski.z);
+  viderTraces();
   skieur.visible = true;
   mode = 'ski';
   controles.enabled = false;
@@ -671,7 +816,7 @@ function quitterSki() {
 }
 function majModeTexte() {
   $('#hud-mode').innerHTML = (ski.auto ? '<b>Pilote auto</b>' : '<b>Manuel</b>') +
-    ' · <kbd>←</kbd><kbd>→</kbd> tourner · <kbd>↓</kbd> freiner · <kbd>Espace</kbd> pilote auto';
+    ' · <kbd>←</kbd><kbd>→</kbd> tourner · <kbd>↓</kbd> freiner · <kbd>Espace</kbd> pilote auto · <kbd>C</kbd> caméra';
   document.querySelector('#tactile [data-t="auto"]').classList.toggle('appuye', ski.auto);
 }
 const VCIBLE = { verte: 10, bleue: 13, rouge: 16, noire: 19, freeride: 15 };
@@ -748,6 +893,44 @@ function chrono(s) {
   return m + ':' + (r < 10 ? '0' : '') + r.toFixed(1);
 }
 const camCible = new THREE.Vector3(), regard = new THREE.Vector3();
+let vueHaute = false; // false : juste derrière le skieur ; true : « drone » plus haut
+// traces laissées dans la neige
+const TRACES_MAX = 6000;
+const traces = (() => {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(TRACES_MAX * 12), 3));
+  const idx = new Uint32Array(TRACES_MAX * 12);
+  for (let i = 0; i < TRACES_MAX - 1; i++) for (let s = 0; s < 2; s++) {
+    const a = i * 4 + s * 2, b = (i + 1) * 4 + s * 2, o = (i * 2 + s) * 6;
+    idx.set([a, b, a + 1, a + 1, b, b + 1], o);
+  }
+  geo.setIndex(new THREE.BufferAttribute(idx, 1));
+  geo.setDrawRange(0, 0);
+  const mat = ombrer(new THREE.MeshLambertMaterial({ color: 0xb9c7dd, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const m = new THREE.Mesh(geo, mat);
+  m.frustumCulled = false;
+  m.receiveShadow = true;
+  m.renderOrder = 1;
+  scene.add(m);
+  return { m, n: 0, dernier: null };
+})();
+function viderTraces() { traces.n = 0; traces.dernier = null; traces.m.geometry.setDrawRange(0, 0); }
+function ajouterTrace() {
+  const x = ski.x, z = ski.z;
+  if (traces.dernier && Math.hypot(x - traces.dernier[0], z - traces.dernier[1]) < 0.6) return;
+  if (traces.n >= TRACES_MAX) return;
+  traces.dernier = [x, z];
+  const fx = Math.sin(ski.cap), fz = Math.cos(ski.cap), px = fz, pz = -fx;
+  const pos = traces.m.geometry.attributes.position.array, o = traces.n * 12;
+  let k = 0;
+  for (const c of [-0.14, 0.14]) for (const e of [-0.045, 0.045]) {
+    const xx = x + px * (c + e), zz = z + pz * (c + e);
+    pos[o + k++] = xx; pos[o + k++] = sol(xx, zz) + 0.03; pos[o + k++] = zz;
+  }
+  traces.n++;
+  traces.m.geometry.attributes.position.needsUpdate = true;
+  traces.m.geometry.setDrawRange(0, Math.max(0, traces.n - 1) * 12);
+}
 function majSkieur(dt) {
   const subs = Math.ceil(dt / 0.01);
   for (let i = 0; i < subs; i++) if (!ski.fini || ski.vit > 0.3) physique(dt / subs);
@@ -763,19 +946,20 @@ function majSkieur(dt) {
   skieur.rotation.z = -ski.inclin;
   const corps = skieur.userData.corps;
   corps.scale.y = 1 - clamp(ski.vit / 30, 0, 0.18);
-  // caméra qui suit
+  if (ski.vit > 0.5) ajouterTrace();
+  // caméra qui suit : vue haute (drone) ou rapprochée
   const fx = Math.sin(ski.cap), fz = Math.cos(ski.cap);
-  const recul = 7.5 + clamp(ski.vit * 0.12, 0, 4);
+  const recul = vueHaute ? 15 + clamp(ski.vit * 0.25, 0, 7) : 5.2 + clamp(ski.vit * 0.1, 0, 3);
+  const haut = vueHaute ? 12 + clamp(ski.vit * 0.2, 0, 5) : 2.9 + clamp(ski.vit * 0.03, 0, 1);
   camCible.set(ski.x - fx * recul, 0, ski.z - fz * recul);
-  camCible.y = Math.max(ski.y + 3.2, sol(camCible.x, camCible.z) + 2.2);
-  camera.position.lerp(camCible, 1 - Math.exp(-dt * 5));
-  regard.set(ski.x + fx * 6, ski.y + 1.2, ski.z + fz * 6);
+  camCible.y = Math.max(ski.y + haut, sol(camCible.x, camCible.z) + 2.2);
+  camera.position.lerp(camCible, 1 - Math.exp(-dt * 4));
+  const avant = vueHaute ? 9 : 14;
+  regard.set(ski.x + fx * avant, (vueHaute ? ski.y : sol(ski.x + fx * avant, ski.z + fz * avant) + 0.9), ski.z + fz * avant);
   camera.lookAt(regard);
   // HUD
   $('.hud-chrono').textContent = chrono(ski.temps);
-  $('#hud-vitesse').textContent = Math.round(ski.vit * 3.6);
-  $('#hud-alt').textContent = Math.round(ski.y);
-  $('#hud-reste').textContent = Math.max(0, Math.round(ski.cum[ski.cum.length - 1] - ski.cum[ski.idx]));
+  majHud(dt);
   $('#hud-hors').classList.toggle('cache', !ski.hors || ski.fini);
   // neige soulevée
   const N = neige.userData, pos = neige.geometry.attributes.position.array;
@@ -796,6 +980,72 @@ function majSkieur(dt) {
     pos[i * 3] += N.v[i * 3] * dt; pos[i * 3 + 1] += N.v[i * 3 + 1] * dt; pos[i * 3 + 2] += N.v[i * 3 + 2] * dt;
   }
   neige.geometry.attributes.position.needsUpdate = true;
+}
+
+// ------------------------------------------------------------------ HUD de ski : compteur, lieu proche, mini-carte
+let hudT = 0;
+function lieuProche() {
+  let best = null, dmin = 450;
+  for (const [nom, x, z] of DOM.restos || []) { const d = Math.hypot(x - ski.x, z - ski.z); if (d < dmin) { dmin = d; best = nom; } }
+  if (best) return best;
+  dmin = 250;
+  for (const r of DOM.remontees) for (const [k, q] of [r.pts[0], r.pts[r.pts.length - 1]].entries()) {
+    const d = Math.hypot(q[0] - ski.x, q[1] - ski.z);
+    if (d < dmin) { dmin = d; best = (k ? 'Arrivée ' : 'Départ ') + r.nom; }
+  }
+  if (best) return best;
+  dmin = 900;
+  for (const l of DOM.lieux) { const d = Math.hypot(l.pos[0] - ski.x, l.pos[1] - ski.z); if (d < dmin) { dmin = d; best = l.nom; } }
+  return best || ski.piste.nom;
+}
+function majHud(dt) {
+  $('#hud-vitesse').textContent = Math.round(ski.vit * 3.6);
+  hudT -= dt;
+  if (hudT > 0) return;
+  hudT = 0.25;
+  const { hx, hz } = ski.pente, p = Math.hypot(hx, hz);
+  const reste = Math.max(0, Math.round(ski.cum[ski.cum.length - 1] - ski.cum[ski.idx]));
+  $('#hud-infos').textContent = `${Math.round(p * 100)} % · ${Math.round(Math.atan(p) * 180 / Math.PI)}° · ${reste >= 1000 ? (reste / 1000).toFixed(1).replace('.', ',') + ' km' : reste + ' m'} restants`;
+  $('#hud-alt').textContent = Math.round(ski.y).toLocaleString('fr-CH') + ' m';
+  $('#hud-lieu').textContent = lieuProche();
+  dessinerMiniCarte();
+}
+const MINI = { fond: null, echelle: 0, cv: null };
+function construireMiniCarte(bHiver) {
+  // fond : photo hivernale réduite + pistes et remontées dessinées une fois
+  const N = 1536, c = document.createElement('canvas');
+  c.width = c.height = N;
+  const g = c.getContext('2d');
+  g.drawImage(bHiver, 0, 0, N, N);
+  g.fillStyle = 'rgba(20,35,60,.18)'; g.fillRect(0, 0, N, N);
+  const k = N / T, X = (x) => (x + T / 2) * k;
+  g.lineJoin = g.lineCap = 'round';
+  const trace = (pts) => { g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo : g.moveTo).call(g, X(x), X(z))); g.stroke(); };
+  for (const p of [...DOM.autres, ...DOM.pistes]) {
+    g.strokeStyle = '#' + new THREE.Color(COULEURS[p.diff]).getHexString(); g.lineWidth = 2.2; trace(p.pts);
+  }
+  g.setLineDash([3, 3]); g.strokeStyle = '#1b1b22'; g.lineWidth = 1.2;
+  for (const r of DOM.remontees) trace(r.pts);
+  MINI.fond = c; MINI.echelle = k; MINI.cv = $('#minicarte');
+}
+function dessinerMiniCarte() {
+  const cv = MINI.cv;
+  if (!cv || !MINI.fond) return;
+  const W = cv.clientWidth, dpr = Math.min(devicePixelRatio, 2);
+  if (cv.width !== Math.round(W * dpr)) cv.width = cv.height = Math.round(W * dpr);
+  const g = cv.getContext('2d'), S = cv.width, k = MINI.echelle;
+  const rayon = 380 * k; // ± 380 m autour du skieur
+  const cx = (ski.x + T / 2) * k, cz = (ski.z + T / 2) * k;
+  g.save();
+  g.clearRect(0, 0, S, S);
+  g.beginPath(); g.arc(S / 2, S / 2, S / 2 - 1, 0, Math.PI * 2); g.clip();
+  g.drawImage(MINI.fond, cx - rayon, cz - rayon, rayon * 2, rayon * 2, 0, 0, S, S);
+  // flèche du skieur (nord en haut)
+  g.translate(S / 2, S / 2); g.rotate(Math.PI - ski.cap);
+  const a = S * 0.07;
+  g.beginPath(); g.moveTo(0, -a * 1.3); g.lineTo(a * 0.85, a); g.lineTo(0, a * 0.45); g.lineTo(-a * 0.85, a); g.closePath();
+  g.fillStyle = '#ff3b30'; g.strokeStyle = '#fff'; g.lineWidth = Math.max(1.5, S / 110); g.fill(); g.stroke();
+  g.restore();
 }
 
 // ------------------------------------------------------------------ caméra : vols et survols
@@ -933,6 +1183,7 @@ function brancherInterface() {
     else if (k === 'ArrowUp' || k === 'w' || k === 'z') ski.haut = bas;
     else if (k === ' ' && bas) { ski.auto = !ski.auto; majModeTexte(); }
     else if (k === 'Escape' && bas) quitterSki();
+    else if ((k === 'c' || k === 'v') && bas) vueHaute = !vueHaute;
     else return;
     if (k.startsWith('Arrow') && bas) ski.manuelJusqua = performance.now() + 1200;
     e.preventDefault();
@@ -944,8 +1195,9 @@ function brancherInterface() {
     const t = b.dataset.t;
     const on = (e) => { e.preventDefault(); b.classList.add('appuye');
       if (t === 'auto') { ski.auto = !ski.auto; majModeTexte(); return; }
+      if (t === 'camera') { vueHaute = !vueHaute; return; }
       ski[t === 'gauche' ? 'gauche' : t === 'droite' ? 'droite' : 'frein'] = true; ski.manuelJusqua = performance.now() + 1200; };
-    const off = (e) => { e.preventDefault(); if (t !== 'auto') b.classList.remove('appuye');
+    const off = (e) => { e.preventDefault(); if (t === 'camera') { b.classList.remove('appuye'); return; } if (t !== 'auto') b.classList.remove('appuye');
       if (t !== 'auto') ski[t === 'gauche' ? 'gauche' : t === 'droite' ? 'droite' : 'frein'] = false; };
     b.addEventListener('pointerdown', on); b.addEventListener('pointerup', off); b.addEventListener('pointerleave', off); b.addEventListener('pointercancel', off);
   });
@@ -1006,6 +1258,9 @@ function boucle() {
     controles.target.z = clamp(controles.target.z, -T / 2, T / 2);
   }
   if (mode !== 'ski' && camera.near !== 2) { camera.near = 2; camera.updateProjectionMatrix(); }
+  uCiel.temps.value = tAnim;
+  if (mode === 'ski') majOmbresTempsReel(skieur.position, 140);
+  else majOmbresTempsReel(controles.target, clamp(camera.position.distanceTo(controles.target) * 0.55, 250, 2600));
   majCabines(tAnim);
   majSapins();
   majEtiquettes();
@@ -1018,20 +1273,29 @@ async function demarrer() {
   try {
     DOM = await (await fetch('donnees/domaine.json' + VERSION)).json();
     T = DOM.taille;
+    if (DOM.soleil) SOLEIL.set(...DOM.soleil).normalize();
     avance('Chargement du relief…');
-    const [bRelief, bHiver, bNormales, bForet, bLoin] = await Promise.all([
+    const pBatiments = fetch('donnees/batiments.json' + VERSION).then((r) => r.json()).catch(() => []);
+    const [bRelief, bHiver, bNormales, bForet, bLoin, bOmbres] = await Promise.all([
       chargerImage('donnees/relief.png').then((b) => { avance('Chargement de la photo aérienne…'); return b; }),
       chargerImage('donnees/hiver.jpg').then((b) => { avance('Chargement de l\'éclairage…'); return b; }),
       chargerImage('donnees/normales.jpg').then((b) => { avance('Plantation des sapins…'); return b; }),
       chargerImage('donnees/foret.png'),
       chargerImage('donnees/lointain.png').then((b) => { avance('Les Alpes valaisannes…'); return b; }),
+      chargerImage('donnees/ombres.jpg').then((b) => { avance('Le soleil se couche…'); return b; }),
     ]);
+    uOmbres.carteOmbres.value = texture(bOmbres, false);
+    uOmbres.demiTaille.value = T / 2;
     construireTerrain(pixels(bRelief), texture(bHiver, true), texture(bNormales, false));
     construireLointain(pixels(bLoin), bLoin.width);
     planterSapins(pixels(bForet), bForet.width);
     construirePistes();
     construireRemontees();
+    construireBatiments(await pBatiments);
     for (const l of DOM.lieux) ajouterEtiquette(l.nom, l.pos[0], l.pos[1], 'lieu', 60);
+    for (const [nom, x, z] of DOM.restos || []) ajouterEtiquette(nom, x, z, 'resto', 14);
+    construireMiniCarte(bHiver);
+    for (const m of DOM.sommets || []) ajouterEtiquette(m.nom.replace(/ - Sommet Central|Centrale| de Grafeneire/g, '').trim(), m.pos[0], m.pos[1], 'sommet', 25, m.alt, m.alt.toLocaleString('fr-CH') + ' m');
     skieur = creerSkieur();
     neige = creerNeige();
     brancherInterface();
