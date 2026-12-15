@@ -10,3 +10,10 @@ Il faut Python 3 avec : `pip install rasterio pyproj numpy pillow scipy`.
    `(way["piste:type"="downhill"](46.285,7.42,46.40,7.58); relation["piste:type"="downhill"](…); way["aerialway"](…);); (._;>;); out;`
 4. `python3 preparer.py DOSSIER_ENTREES ../donnees` → `relief.png`, `normales.jpg`, `hiver.jpg`, `foret.png`, `domaine.json`.
 5. `python3 lointain.py cache ../donnees/lointain.png` → les Alpes autour (100 × 100 km).
+6. **Lumière** : `python3 lumiere.py DOSSIER_ENTREES ../donnees` → `ombres.jpg` (ombres portées des montagnes et occlusion,
+   soleil de fin d'après-midi), ombre du relief lointain dans `lointain.png`, et les sommets dans `domaine.json`
+   (entrée `peaks.json` : Overpass `node["natural"="peak"]["name"]["ele"]` autour du Valais).
+7. **Bâtiments** : Overpass `way["building"](46.285,7.42,46.40,7.58); out geom;` → `bat.json`, puis
+   `python3 batiments.py DOSSIER_ENTREES ../donnees` → `batiments.json`.
+8. **Restaurants d'altitude** : `python3 restos.py DOSSIER_ENTREES ../donnees` (lit `bat.json` et, si présent, `poi.json` :
+   Overpass `nwr["amenity"~"restaurant|cafe|bar"]` + `nwr["tourism"~"alpine_hut"]`, `out center;`) → clé `restos` de `domaine.json`.
