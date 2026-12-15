@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Crans-Montana 3D — Skiez les pistes avant d'y aller · Valski</title>
+  <meta name="description" content="Toutes les pistes et remontées de Crans-Montana en 3D réaliste, sur le vrai relief suisse. Choisissez une piste et descendez-la avant d'y aller. Gratuit, dans le navigateur.">
+  <meta property="og:title" content="Crans-Montana 3D — Skiez les pistes avant d'y aller">
+  <meta property="og:description" content="Toutes les pistes et remontées de Crans-Montana en 3D réaliste. Gratuit, dans le navigateur.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://valski-crans.github.io/">
+  <meta name="version" content="?v=dev">
+  <meta name="theme-color" content="#0d1b2a">
+  <link rel="icon" href="icone.svg?v=dev" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css?v=dev">
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div id="etiquettes"></div>
+
+  <!-- Chargement -->
+  <div id="chargement">
+    <div class="charge-boite">
+      <div class="marque">Crans-Montana <span>3D</span></div>
+      <div class="sous">par Valski</div>
+      <div class="barre"><div id="barre-progres"></div></div>
+      <div id="charge-texte">Chargement du relief…</div>
+    </div>
+  </div>
+
+  <!-- En-tête -->
+  <header id="entete">
+    <div class="logo"><strong>Crans-Montana <span>3D</span></strong><small>par Valski</small></div>
+    <nav>
+      <button id="btn-pistes" class="btn">⛷️<span class="txt"> Pistes</span></button>
+      <button id="btn-vue" class="btn" title="Vue d'ensemble">🏔️<span class="txt"> Vue d'ensemble</span></button>
+      <button id="btn-lignes" class="btn actif" title="Afficher ou cacher le tracé des pistes">〰️<span class="txt"> Tracés</span></button>
+    </nav>
+  </header>
+
+  <!-- Liste des pistes -->
+  <aside id="panneau" class="ferme">
+    <div class="onglets">
+      <button data-onglet="pistes" class="actif">Pistes</button>
+      <button data-onglet="remontees">Remontées</button>
+      <button id="fermer-panneau" class="fermer" aria-label="Fermer">✕</button>
+    </div>
+    <div id="filtres">
+      <button data-diff="tout" class="actif">Toutes</button>
+      <button data-diff="bleue"><i class="pt bleue"></i>Bleues</button>
+      <button data-diff="rouge"><i class="pt rouge"></i>Rouges</button>
+      <button data-diff="noire"><i class="pt noire"></i>Noires</button>
+      <button data-diff="freeride"><i class="pt freeride"></i>Freeride</button>
+    </div>
+    <input id="recherche" type="search" placeholder="Rechercher une piste…" autocomplete="off">
+    <ul id="liste"></ul>
+  </aside>
+
+  <!-- Fiche d'une piste -->
+  <section id="fiche" class="cache">
+    <button class="fermer" id="fermer-fiche" aria-label="Fermer">✕</button>
+    <div class="fiche-titre"><i class="pt"></i><h2></h2></div>
+    <div class="fiche-chiffres"></div>
+    <div class="fiche-actions">
+      <button id="btn-skier" class="btn principal">▶ Skier cette piste</button>
+      <button id="btn-survol" class="btn">🎥 Survoler</button>
+    </div>
+    <div id="fiche-record"></div>
+  </section>
+
+  <!-- Écran de ski -->
+  <div id="hud" class="cache">
+    <div class="hud-haut">
+      <div class="hud-piste"><i class="pt"></i><span></span></div>
+      <div class="hud-chrono">0:00.0</div>
+      <button id="btn-quitter" class="btn petit">✕ Quitter</button>
+    </div>
+    <div class="hud-bas">
+      <div class="hud-cases">
+        <div><b id="hud-vitesse">0</b><small>km/h</small></div>
+        <div><b id="hud-alt">0</b><small>m</small></div>
+        <div><b id="hud-reste">0</b><small>m restants</small></div>
+      </div>
+      <div id="hud-mode">Pilote auto · <kbd>←</kbd><kbd>→</kbd> tourner · <kbd>↓</kbd> freiner · <kbd>Espace</kbd> pilote</div>
+      <div id="hud-hors" class="cache">Hors piste !</div>
+    </div>
+    <div id="tactile">
+      <button data-t="gauche">◀</button>
+      <button data-t="frein">■</button>
+      <button data-t="auto">AUTO</button>
+      <button data-t="droite">▶</button>
+    </div>
+  </div>
+
+  <!-- Arrivée -->
+  <section id="arrivee" class="cache">
+    <h2>Arrivée ! 🏁</h2>
+    <div class="arrivee-temps"></div>
+    <div class="arrivee-details"></div>
+    <div class="fiche-actions">
+      <button id="btn-rejouer" class="btn principal">↻ Recommencer</button>
+      <button id="btn-autre" class="btn">Autre piste</button>
+    </div>
+  </section>
+
+  <footer id="credits">
+    Relief et images © swisstopo · Pistes © OpenStreetMap contributors (ODbL) ·
+    Projet indépendant, sans lien officiel avec Crans-Montana Mountain Resort. Ne pas utiliser pour la navigation ni la sécurité.
+  </footer>
+
+  <noscript>Ce site a besoin de JavaScript pour afficher la montagne en 3D.</noscript>
+  <script type="module" src="app.js?v=dev"></script>
+</body>
+</html>
